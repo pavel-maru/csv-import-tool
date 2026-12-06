@@ -6,13 +6,14 @@
   const PROCESS_DELAY_MS = 1400;
 
   /* ---------- Ссылки на DOM ---------- */
-  const fileInput   = document.getElementById("fileInput");
-  const fileNameEl  = document.getElementById("fileName");
-  const runBtn      = document.getElementById("runBtn");
-  const statusEl    = document.getElementById("status");
-  const previewHint = document.getElementById("previewHint");
-  const thead       = document.querySelector("#previewTable thead");
-  const tbody       = document.querySelector("#previewTable tbody");
+  const fileInput    = document.getElementById("fileInput");
+  const fileNameEl   = document.getElementById("fileName");
+  const runBtn       = document.getElementById("runBtn");
+  const downloadBtn  = document.getElementById("downloadBtn");
+  const statusEl     = document.getElementById("status");
+  const previewHint  = document.getElementById("previewHint");
+  const thead        = document.querySelector("#previewTable thead");
+  const tbody        = document.querySelector("#previewTable tbody");
 
   /* ---------- Моковые данные, пока файл не загружен ---------- */
   const MOCK = {
@@ -27,10 +28,9 @@
   };
 
   /* ---------- Состояние ---------- */
-  /** Текущий датасет: { headers: string[], rows: string[][] } | null */
-  let dataset = null;
-  /** Идёт ли обработка — блокирует повторные нажатия */
-  let busy = false;
+  let dataset = null;          // { headers, rows } | null
+  let busy = false;            // блокировка повторных запусков
+  let currentFileName = "";    // имя исходного файла для экспорта
 
   /* ---------- Статус ---------- */
   function setStatus(state, text) {
@@ -40,10 +40,6 @@
 
   /* ---------- Парсинг CSV ---------- */
 
-  /**
-   * Определяет разделитель по первой строке.
-   * Поддерживает запятую, точку с запятой и табуляцию.
-   */
   function detectDelimiter(text) {
     const firstLine = text.split(/\r?\n/)[0] || "";
     const counts = { ",": 0, ";": 0, "\t": 0 };
@@ -53,11 +49,6 @@
     return Object.keys(counts).reduce((a, b) => (counts[b] > counts[a] ? b : a));
   }
 
-  /**
-   * Упрощённый парсер CSV: поддерживает кавычки и экранирование "".
-   * Возвращает массив строк, каждая строка — массив полей.
-   * Полностью пустые строки отбрасываются.
-   */
   function parseCSV(text, delimiter) {
     const rows = [];
     let row = [];
@@ -106,7 +97,6 @@
     thead.innerHTML = "";
     tbody.innerHTML = "";
 
-    // Заголовки
     const headRow = document.createElement("tr");
     data.headers.forEach(h => {
       const th = document.createElement("th");
@@ -115,7 +105,6 @@
     });
     thead.appendChild(headRow);
 
-    // Первые PREVIEW_ROWS строк данных
     const rows = data.rows.slice(0, PREVIEW_ROWS);
 
     if (rows.length === 0) {
@@ -141,6 +130,55 @@
     previewHint.textContent = hint;
   }
 
+  /* ---------- Экспорт CSV ---------- */
+
+  /**
+   * Экранирует одно поле по RFC 4180:
+   * если внутри есть запятая, кавычка, перевод строки или ;
+   * — оборачивает в кавычки и удваивает внутренние кавычки.
+   */
+  function escapeCSVField(value) {
+    const s = String(value ?? "");
+    return /[",\r\n;]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+  }
+
+  /**
+   * Собирает CSV-строку:
+   * - BOM (\uFEFF) в начале — чтобы Excel корректно распознал UTF-8;
+   * - CRLF между строками — для совместимости с Excel на Windows;
+   * - завершающий перевод строки — по соглашению RFC 4180.
+   */
+  function buildCSV(headers, rows) {
+    const lines = [headers, ...rows].map(r => r.map(escapeCSVField).join(","));
+    return "\uFEFF" + lines.join("\r\n") + "\r\n";
+  }
+
+  /**
+   * Формирует Blob, создаёт временный <a download>,
+   * инициирует скачивание и освобождает URL.
+   */
+  function downloadCSV() {
+    if (!dataset) return;
+
+    // Точка расширения: если нужно применить преобразования к dataset.rows
+    // (фильтрация, нормализация, объединение колонок, обогащение и т.п.) —
+    // делайте это здесь, до вызова buildCSV. Сейчас выгружается ровно то,
+    // что было распарсено из исходного файла.
+
+    const csv = buildCSV(dataset.headers, dataset.rows);
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+
+    const a = document.createElement("a");
+    a.href = url;
+    const base = (currentFileName || "result").replace(/\.csv$/i, "");
+    a.download = `${base}_processed.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  }
+
   /* ---------- Обработчик выбора файла ---------- */
   fileInput.addEventListener("change", async () => {
     if (busy) return;
@@ -148,8 +186,13 @@
     const file = fileInput.files && fileInput.files[0];
     if (!file) return;
 
+    currentFileName = file.name;
     fileNameEl.textContent = file.name;
     fileNameEl.classList.add("has-file");
+
+    // Сбрасываем результат предыдущей обработки
+    downloadBtn.hidden = true;
+    downloadBtn.disabled = true;
 
     try {
       const text = await file.text();
@@ -188,21 +231,19 @@
     runBtn.disabled = true;
     setStatus("processing", "Обработка…");
 
-    // ЗАГЛУШКА: реальный запрос к бэкенду подставляется здесь.
-    // Например:
-    //   const form = new FormData();
-    //   form.append("file", fileInput.files[0]);
-    //   const resp = await fetch("/api/import", { method: "POST", body: form });
-    //
-    // Сейчас никакой файл не сохраняется — статус «Готово»
-    // означает лишь, что имитация обработки завершилась.
+    // Заглушка вместо запроса к бэкенду.
     setTimeout(() => {
       busy = false;
       runBtn.disabled = false;
       setStatus("done", "Готово");
       previewHint.textContent = `Обработано строк: ${dataset.rows.length}`;
+      downloadBtn.hidden = false;
+      downloadBtn.disabled = false;
     }, PROCESS_DELAY_MS);
   });
+
+  /* ---------- Обработчик скачивания ---------- */
+  downloadBtn.addEventListener("click", downloadCSV);
 
   /* ---------- Инициализация ---------- */
   renderPreview(MOCK, "Пример данных — файл не загружен");
