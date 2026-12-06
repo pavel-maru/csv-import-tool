@@ -20,10 +20,9 @@
   <!-- Шаг 1: выбор файла и запуск -->
   <section class="card">
     <div class="file-row">
-      <label class="file-btn">
-        Выбрать файл
-        <input type="file" id="fileInput" accept=".csv,text/csv">
-      </label>
+      <input type="file" id="fileInput" class="visually-hidden"
+             accept=".csv,text/csv,application/vnd.ms-excel" tabindex="-1">
+      <button type="button" class="file-btn" id="chooseBtn">Выбрать файл</button>
 
       <span class="file-name" id="fileName">Файл не выбран</span>
 
@@ -33,8 +32,8 @@
     </div>
 
     <div class="actions">
-      <button class="primary" id="runBtn" disabled>Запустить обработку</button>
-      <button class="secondary" id="downloadBtn" disabled hidden>Скачать CSV</button>
+      <button type="button" class="primary" id="runBtn" disabled>Запустить обработку</button>
+      <button type="button" class="secondary" id="downloadBtn" disabled hidden>Скачать CSV</button>
     </div>
   </section>
 
@@ -42,7 +41,9 @@
   <section class="card">
     <div class="card-head">
       <h2>Предварительный просмотр</h2>
-      <span class="hint" id="previewHint">Пример данных — файл не загружен</span>
+      <span class="hint" id="previewHint" aria-live="polite">
+        Пример данных — файл не загружен
+      </span>
     </div>
 
     <div class="table-wrap">

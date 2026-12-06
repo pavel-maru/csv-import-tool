@@ -53,12 +53,14 @@ h1 {
   border: 1px solid #d1d5db;
   border-radius: 8px;
   background: #fff;
+  font: inherit;
   font-weight: 600;
+  color: inherit;
   cursor: pointer;
   transition: background .15s;
 }
-.file-btn:hover { background: #f9fafb; }
-.file-btn input { display: none; }
+.file-btn:hover:not(:disabled) { background: #f9fafb; }
+.file-btn:disabled { color: #9ca3af; background: #f9fafb; cursor: not-allowed; }
 
 .file-name {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
@@ -191,4 +193,24 @@ td.empty {
   color: #9ca3af;
   text-align: center;
   padding: 24px;
+}
+
+/* ---------- A11y ---------- */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.file-btn:focus-visible,
+.primary:focus-visible,
+.secondary:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
 }

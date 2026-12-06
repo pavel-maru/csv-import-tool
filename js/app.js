@@ -4,9 +4,11 @@
   /* ---------- Константы ---------- */
   const PREVIEW_ROWS = 5;
   const PROCESS_DELAY_MS = 1400;
+  const MAX_FILE_BYTES = 10 * 1024 * 1024; // 10 MB
 
   /* ---------- Ссылки на DOM ---------- */
   const fileInput    = document.getElementById("fileInput");
+  const chooseBtn    = document.getElementById("chooseBtn");
   const fileNameEl   = document.getElementById("fileName");
   const runBtn       = document.getElementById("runBtn");
   const downloadBtn  = document.getElementById("downloadBtn");
@@ -15,7 +17,7 @@
   const thead        = document.querySelector("#previewTable thead");
   const tbody        = document.querySelector("#previewTable tbody");
 
-  /* ---------- Моковые данные, пока файл не загружен ---------- */
+  /* ---------- Моковые данные ---------- */
   const MOCK = {
     headers: ["ID", "Клиент", "Email", "Сумма, ₽", "Дата"],
     rows: [
@@ -28,24 +30,64 @@
   };
 
   /* ---------- Состояние ---------- */
-  let dataset = null;          // { headers, rows } | null
-  let busy = false;            // блокировка повторных запусков
-  let currentFileName = "";    // имя исходного файла для экспорта
+  let dataset = null;
+  let busy = false;
+  let currentFileName = "";
 
-  /* ---------- Статус ---------- */
+  /* ---------- Утилиты ---------- */
+  const nextTick = () => new Promise(r => setTimeout(r, 0));
+
   function setStatus(state, text) {
     statusEl.dataset.state = state;
     statusEl.textContent = text;
   }
 
-  /* ---------- Парсинг CSV ---------- */
+  function setHint(text) {
+    previewHint.textContent = text;
+  }
 
+  function setUiLocked(locked) {
+    busy = locked;
+    chooseBtn.disabled = locked;
+    fileInput.disabled = locked;
+    runBtn.disabled = locked || !dataset;
+  }
+
+  function resetFilePicker() {
+    // Позволяет повторно выбрать тот же файл — change сработает снова.
+    fileInput.value = "";
+  }
+
+  function resetFileDisplay() {
+    fileNameEl.textContent = "Файл не выбран";
+    fileNameEl.classList.remove("has-file");
+  }
+
+  function resetPreviewToMock() {
+    renderPreview(MOCK, "Пример данных — файл не загружен");
+  }
+
+  /* ---------- Парсинг ---------- */
+
+  /**
+   * Определяет разделитель по первой строке, игнорируя содержимое
+   * в кавычках. Удвоенные "" внутри кавычек пропускаются.
+   */
   function detectDelimiter(text) {
     const firstLine = text.split(/\r?\n/)[0] || "";
     const counts = { ",": 0, ";": 0, "\t": 0 };
-    for (const ch of firstLine) {
-      if (ch in counts) counts[ch]++;
+    let inQuotes = false;
+
+    for (let i = 0; i < firstLine.length; i++) {
+      const ch = firstLine[i];
+      if (ch === '"') {
+        if (inQuotes && firstLine[i + 1] === '"') { i++; continue; }
+        inQuotes = !inQuotes;
+        continue;
+      }
+      if (!inQuotes && ch in counts) counts[ch]++;
     }
+
     return Object.keys(counts).reduce((a, b) => (counts[b] > counts[a] ? b : a));
   }
 
@@ -91,7 +133,7 @@
     return rows.filter(r => r.some(v => v.trim() !== ""));
   }
 
-  /* ---------- Рендер таблицы ---------- */
+  /* ---------- Рендер ---------- */
 
   function renderPreview(data, hint) {
     thead.innerHTML = "";
@@ -130,40 +172,20 @@
     previewHint.textContent = hint;
   }
 
-  /* ---------- Экспорт CSV ---------- */
+  /* ---------- Экспорт ---------- */
 
-  /**
-   * Экранирует одно поле по RFC 4180:
-   * если внутри есть запятая, кавычка, перевод строки или ;
-   * — оборачивает в кавычки и удваивает внутренние кавычки.
-   */
   function escapeCSVField(value) {
     const s = String(value ?? "");
     return /[",\r\n;]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
   }
 
-  /**
-   * Собирает CSV-строку:
-   * - BOM (\uFEFF) в начале — чтобы Excel корректно распознал UTF-8;
-   * - CRLF между строками — для совместимости с Excel на Windows;
-   * - завершающий перевод строки — по соглашению RFC 4180.
-   */
   function buildCSV(headers, rows) {
     const lines = [headers, ...rows].map(r => r.map(escapeCSVField).join(","));
     return "\uFEFF" + lines.join("\r\n") + "\r\n";
   }
 
-  /**
-   * Формирует Blob, создаёт временный <a download>,
-   * инициирует скачивание и освобождает URL.
-   */
   function downloadCSV() {
     if (!dataset) return;
-
-    // Точка расширения: если нужно применить преобразования к dataset.rows
-    // (фильтрация, нормализация, объединение колонок, обогащение и т.п.) —
-    // делайте это здесь, до вызова buildCSV. Сейчас выгружается ровно то,
-    // что было распарсено из исходного файла.
 
     const csv = buildCSV(dataset.headers, dataset.rows);
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
@@ -179,23 +201,50 @@
     URL.revokeObjectURL(url);
   }
 
-  /* ---------- Обработчик выбора файла ---------- */
-  fileInput.addEventListener("change", async () => {
-    if (busy) return;
+  /* ---------- События ---------- */
 
+  chooseBtn.addEventListener("click", () => {
+    if (busy) return;
+    fileInput.click();
+  });
+
+  fileInput.addEventListener("change", async () => {
     const file = fileInput.files && fileInput.files[0];
     if (!file) return;
+
+    // Защита от гонки: сюда теоретически можно попасть, если
+    // системный диалог открылся до блокировки. Не игнорируем молча —
+    // сбрасываем value, чтобы повторный выбор сработал.
+    if (busy) { resetFilePicker(); return; }
+
+    // Сброс downstream-состояния: старый dataset и старая кнопка скачивания
+    // не должны пережить неудачную загрузку нового файла.
+    dataset = null;
+    downloadBtn.hidden = true;
+    downloadBtn.disabled = true;
 
     currentFileName = file.name;
     fileNameEl.textContent = file.name;
     fileNameEl.classList.add("has-file");
 
-    // Сбрасываем результат предыдущей обработки
-    downloadBtn.hidden = true;
-    downloadBtn.disabled = true;
+    setUiLocked(true);
+    setStatus("processing", "Чтение файла…");
+    setHint("Читаю файл…");
 
     try {
+      if (file.size > MAX_FILE_BYTES) {
+        const mb = (file.size / (1024 * 1024)).toFixed(1);
+        throw new Error(`Файл ${mb} МБ превышает лимит 10 МБ`);
+      }
+
+      // Даём браузеру отрисовать статус перед тяжёлой синхронной работой.
+      await nextTick();
+
       const text = await file.text();
+
+      setStatus("processing", "Разбор CSV…");
+      await nextTick();
+
       const delimiter = detectDelimiter(text);
       const rows = parseCSV(text, delimiter);
 
@@ -204,48 +253,47 @@
 
       const headers = rows[0].map(h => h.trim());
       const body = rows.slice(1);
-
       dataset = { headers, rows: body };
 
       renderPreview(
         dataset,
         `Показаны первые ${Math.min(PREVIEW_ROWS, body.length)} из ${body.length} строк`
       );
-
       setStatus("ready", "Файл загружен");
-      runBtn.disabled = false;
 
     } catch (err) {
       dataset = null;
-      runBtn.disabled = true;
+      currentFileName = "";
+      resetFileDisplay();
+      resetPreviewToMock();
       setStatus("error", "Ошибка чтения файла");
-      previewHint.textContent = err.message || "Не удалось прочитать CSV";
+      setHint(err.message || "Не удалось прочитать CSV");
+
+    } finally {
+      resetFilePicker();
+      setUiLocked(false);
     }
   });
 
-  /* ---------- Обработчик запуска ---------- */
-  runBtn.addEventListener("click", () => {
+  runBtn.addEventListener("click", async () => {
     if (!dataset || busy) return;
 
-    busy = true;
-    runBtn.disabled = true;
+    setUiLocked(true);
     setStatus("processing", "Обработка…");
 
     // Заглушка вместо запроса к бэкенду.
-    setTimeout(() => {
-      busy = false;
-      runBtn.disabled = false;
-      setStatus("done", "Готово");
-      previewHint.textContent = `Обработано строк: ${dataset.rows.length}`;
-      downloadBtn.hidden = false;
-      downloadBtn.disabled = false;
-    }, PROCESS_DELAY_MS);
+    await new Promise(r => setTimeout(r, PROCESS_DELAY_MS));
+
+    setUiLocked(false);
+    setStatus("done", `Готово · ${dataset.rows.length} строк`);
+    downloadBtn.hidden = false;
+    downloadBtn.disabled = false;
+    downloadBtn.focus();
   });
 
-  /* ---------- Обработчик скачивания ---------- */
   downloadBtn.addEventListener("click", downloadCSV);
 
   /* ---------- Инициализация ---------- */
-  renderPreview(MOCK, "Пример данных — файл не загружен");
+  resetPreviewToMock();
   setStatus("idle", "Файл не загружен");
 })();
