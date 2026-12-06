@@ -1,0 +1,173 @@
+/* ---------- База ---------- */
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: #f5f6f8;
+  color: #111827;
+  font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
+        "Helvetica Neue", Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.page {
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 40px 24px 64px;
+}
+
+h1 {
+  margin: 0 0 8px;
+  font-size: 26px;
+  letter-spacing: -0.01em;
+}
+
+.lead {
+  margin: 0;
+  color: #6b7280;
+  max-width: 640px;
+}
+
+/* ---------- Карточки ---------- */
+.card {
+  background: #fff;
+  border: 1px solid #e5e7eb;
+  border-radius: 12px;
+  padding: 20px;
+  margin-top: 24px;
+}
+
+/* ---------- Загрузка файла ---------- */
+.file-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.file-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 14px;
+  border: 1px solid #d1d5db;
+  border-radius: 8px;
+  background: #fff;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background .15s;
+}
+.file-btn:hover { background: #f9fafb; }
+.file-btn input { display: none; }
+
+.file-name {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 13px;
+  color: #9ca3af;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+  flex: 1 1 200px;
+}
+.file-name.has-file { color: #374151; }
+
+/* ---------- Статус ---------- */
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: #f3f4f6;
+  color: #4b5563;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.badge::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: .7;
+}
+.badge[data-state="ready"]      { background: #eef2ff; color: #4338ca; }
+.badge[data-state="processing"] { background: #e0edff; color: #1d4ed8; }
+.badge[data-state="processing"]::before { animation: pulse 1s ease-in-out infinite; }
+.badge[data-state="done"]       { background: #e3f6ec; color: #047857; }
+.badge[data-state="error"]      { background: #fdeaea; color: #b91c1c; }
+
+@keyframes pulse {
+  0%, 100% { opacity: .25; }
+  50%      { opacity: 1; }
+}
+
+/* ---------- Кнопка запуска ---------- */
+.actions { margin-top: 18px; }
+
+.primary {
+  padding: 10px 18px;
+  border: 0;
+  border-radius: 8px;
+  background: #2563eb;
+  color: #fff;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background .15s;
+}
+.primary:hover:not(:disabled) { background: #1d4ed8; }
+.primary:disabled { background: #c7cdd6; cursor: not-allowed; }
+
+/* ---------- Превью ---------- */
+.card-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+.card-head h2 { margin: 0; font-size: 15px; }
+.hint { font-size: 12px; color: #9ca3af; }
+
+.table-wrap {
+  overflow-x: auto;
+  border: 1px solid #eceef1;
+  border-radius: 8px;
+}
+
+table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 13px;
+}
+
+th {
+  padding: 10px 12px;
+  background: #f9fafb;
+  border-bottom: 1px solid #eceef1;
+  color: #6b7280;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+  text-align: left;
+  white-space: nowrap;
+}
+
+td {
+  padding: 10px 12px;
+  border-bottom: 1px solid #f3f4f6;
+  white-space: nowrap;
+}
+tbody tr:last-child td { border-bottom: 0; }
+tbody tr:hover td { background: #fafbfc; }
+
+td.empty {
+  color: #9ca3af;
+  text-align: center;
+  padding: 24px;
+}

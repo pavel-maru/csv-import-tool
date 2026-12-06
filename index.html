@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Импорт CSV — внутренний инструмент</title>
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+<main class="page">
+
+  <header>
+    <h1>Импорт CSV</h1>
+    <p class="lead">
+      Загрузите CSV-файл, проверьте первые строки в предварительном просмотре
+      и запустите обработку. Данные попадут в очередь импорта.
+    </p>
+  </header>
+
+  <!-- Шаг 1: выбор файла и запуск -->
+  <section class="card">
+    <div class="file-row">
+      <label class="file-btn">
+        Выбрать файл
+        <input type="file" id="fileInput" accept=".csv,text/csv">
+      </label>
+
+      <span class="file-name" id="fileName">Файл не выбран</span>
+
+      <span class="badge" id="status" data-state="idle" aria-live="polite">
+        Файл не загружен
+      </span>
+    </div>
+
+    <div class="actions">
+      <button class="primary" id="runBtn" disabled>Запустить обработку</button>
+    </div>
+  </section>
+
+  <!-- Шаг 2: предпросмотр -->
+  <section class="card">
+    <div class="card-head">
+      <h2>Предварительный просмотр</h2>
+      <span class="hint" id="previewHint">Пример данных — файл не загружен</span>
+    </div>
+
+    <div class="table-wrap">
+      <table id="previewTable">
+        <thead></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </section>
+
+</main>
+
+<script src="js/app.js" defer></script>
+</body>
+</html>
