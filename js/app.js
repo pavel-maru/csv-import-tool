@@ -1,10 +1,13 @@
 (() => {
   "use strict";
 
+  const { detectDelimiter, parseCSV, buildCSV } = window.CsvParser;
+
   /* ---------- Константы ---------- */
   const PREVIEW_ROWS = 5;
   const PROCESS_DELAY_MS = 1400;
-  const MAX_FILE_BYTES = 10 * 1024 * 1024; // 10 MB
+  const MAX_FILE_BYTES = 10 * 1024 * 1024;
+  const REVOKE_DELAY_MS = 1000;
 
   /* ---------- Ссылки на DOM ---------- */
   const fileInput    = document.getElementById("fileInput");
@@ -14,8 +17,9 @@
   const downloadBtn  = document.getElementById("downloadBtn");
   const statusEl     = document.getElementById("status");
   const previewHint  = document.getElementById("previewHint");
-  const thead        = document.querySelector("#previewTable thead");
-  const tbody        = document.querySelector("#previewTable tbody");
+  const tableEl      = document.getElementById("previewTable");
+  const thead        = tableEl.querySelector("thead");
+  const tbody        = tableEl.querySelector("tbody");
 
   /* ---------- Моковые данные ---------- */
   const MOCK = {
@@ -51,10 +55,10 @@
     chooseBtn.disabled = locked;
     fileInput.disabled = locked;
     runBtn.disabled = locked || !dataset;
+    tableEl.setAttribute("aria-busy", locked ? "true" : "false");
   }
 
   function resetFilePicker() {
-    // Позволяет повторно выбрать тот же файл — change сработает снова.
     fileInput.value = "";
   }
 
@@ -67,70 +71,16 @@
     renderPreview(MOCK, "Пример данных — файл не загружен");
   }
 
-  /* ---------- Парсинг ---------- */
-
   /**
-   * Определяет разделитель по первой строке, игнорируя содержимое
-   * в кавычках. Удвоенные "" внутри кавычек пропускаются.
+   * Разделяет ошибки на три категории, чтобы статус-бейдж
+   * не сваливал всё в одну «Ошибку чтения».
    */
-  function detectDelimiter(text) {
-    const firstLine = text.split(/\r?\n/)[0] || "";
-    const counts = { ",": 0, ";": 0, "\t": 0 };
-    let inQuotes = false;
-
-    for (let i = 0; i < firstLine.length; i++) {
-      const ch = firstLine[i];
-      if (ch === '"') {
-        if (inQuotes && firstLine[i + 1] === '"') { i++; continue; }
-        inQuotes = !inQuotes;
-        continue;
-      }
-      if (!inQuotes && ch in counts) counts[ch]++;
+  function classifyError(err) {
+    if (err.code === "FILE_TOO_LARGE") return "Файл слишком большой";
+    if (err.code === "UNCLOSED_QUOTE" || err.code === "EMPTY" || err.code === "HEADER_ONLY") {
+      return "Ошибка в CSV";
     }
-
-    return Object.keys(counts).reduce((a, b) => (counts[b] > counts[a] ? b : a));
-  }
-
-  function parseCSV(text, delimiter) {
-    const rows = [];
-    let row = [];
-    let field = "";
-    let inQuotes = false;
-
-    for (let i = 0; i < text.length; i++) {
-      const ch = text[i];
-
-      if (inQuotes) {
-        if (ch === '"') {
-          if (text[i + 1] === '"') { field += '"'; i++; }
-          else inQuotes = false;
-        } else {
-          field += ch;
-        }
-        continue;
-      }
-
-      if (ch === '"') {
-        inQuotes = true;
-      } else if (ch === delimiter) {
-        row.push(field);
-        field = "";
-      } else if (ch === "\n") {
-        row.push(field);
-        rows.push(row);
-        row = [];
-        field = "";
-      } else if (ch !== "\r") {
-        field += ch;
-      }
-    }
-
-    if (field.length || row.length) {
-      row.push(field);
-      rows.push(row);
-    }
-
-    return rows.filter(r => r.some(v => v.trim() !== ""));
+    return "Ошибка чтения файла";
   }
 
   /* ---------- Рендер ---------- */
@@ -142,6 +92,7 @@
     const headRow = document.createElement("tr");
     data.headers.forEach(h => {
       const th = document.createElement("th");
+      th.scope = "col";
       th.textContent = h || "—";
       headRow.appendChild(th);
     });
@@ -174,16 +125,6 @@
 
   /* ---------- Экспорт ---------- */
 
-  function escapeCSVField(value) {
-    const s = String(value ?? "");
-    return /[",\r\n;]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
-  }
-
-  function buildCSV(headers, rows) {
-    const lines = [headers, ...rows].map(r => r.map(escapeCSVField).join(","));
-    return "\uFEFF" + lines.join("\r\n") + "\r\n";
-  }
-
   function downloadCSV() {
     if (!dataset) return;
 
@@ -198,7 +139,9 @@
     document.body.appendChild(a);
     a.click();
     a.remove();
-    URL.revokeObjectURL(url);
+
+    // Safari/Chrome: revoke сразу после click иногда обрывает загрузку.
+    setTimeout(() => URL.revokeObjectURL(url), REVOKE_DELAY_MS);
   }
 
   /* ---------- События ---------- */
@@ -211,14 +154,8 @@
   fileInput.addEventListener("change", async () => {
     const file = fileInput.files && fileInput.files[0];
     if (!file) return;
-
-    // Защита от гонки: сюда теоретически можно попасть, если
-    // системный диалог открылся до блокировки. Не игнорируем молча —
-    // сбрасываем value, чтобы повторный выбор сработал.
     if (busy) { resetFilePicker(); return; }
 
-    // Сброс downstream-состояния: старый dataset и старая кнопка скачивания
-    // не должны пережить неудачную загрузку нового файла.
     dataset = null;
     downloadBtn.hidden = true;
     downloadBtn.disabled = true;
@@ -234,22 +171,31 @@
     try {
       if (file.size > MAX_FILE_BYTES) {
         const mb = (file.size / (1024 * 1024)).toFixed(1);
-        throw new Error(`Файл ${mb} МБ превышает лимит 10 МБ`);
+        const err = new Error(`Файл ${mb} МБ превышает лимит 10 МБ`);
+        err.code = "FILE_TOO_LARGE";
+        throw err;
       }
 
-      // Даём браузеру отрисовать статус перед тяжёлой синхронной работой.
       await nextTick();
-
       const text = await file.text();
 
       setStatus("processing", "Разбор CSV…");
+      setHint("Разбираю CSV…");
       await nextTick();
 
       const delimiter = detectDelimiter(text);
       const rows = parseCSV(text, delimiter);
 
-      if (rows.length === 0) throw new Error("Файл пуст");
-      if (rows.length === 1) throw new Error("В файле только заголовок, нет данных");
+      if (rows.length === 0) {
+        const err = new Error("Файл пуст");
+        err.code = "EMPTY";
+        throw err;
+      }
+      if (rows.length === 1) {
+        const err = new Error("В файле только заголовок, нет данных");
+        err.code = "HEADER_ONLY";
+        throw err;
+      }
 
       const headers = rows[0].map(h => h.trim());
       const body = rows.slice(1);
@@ -266,12 +212,15 @@
       currentFileName = "";
       resetFileDisplay();
       resetPreviewToMock();
-      setStatus("error", "Ошибка чтения файла");
+      setStatus("error", classifyError(err));
       setHint(err.message || "Не удалось прочитать CSV");
 
     } finally {
       resetFilePicker();
       setUiLocked(false);
+      // После снятия disabled фокус потерян — возвращаем на кнопку,
+      // с которой пользователь начал выбор файла.
+      chooseBtn.focus();
     }
   });
 
@@ -281,7 +230,6 @@
     setUiLocked(true);
     setStatus("processing", "Обработка…");
 
-    // Заглушка вместо запроса к бэкенду.
     await new Promise(r => setTimeout(r, PROCESS_DELAY_MS));
 
     setUiLocked(false);

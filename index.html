@@ -12,21 +12,22 @@
   <header>
     <h1>Импорт CSV</h1>
     <p class="lead">
-      Загрузите CSV-файл, проверьте первые строки в предварительном просмотре
-      и запустите обработку. Данные попадут в очередь импорта.
+      Загрузите CSV-файл и проверьте первые строки в предварительном просмотре.
+      После обработки результат можно скачать в виде CSV.
     </p>
   </header>
 
-  <!-- Шаг 1: выбор файла и запуск -->
   <section class="card">
     <div class="file-row">
       <input type="file" id="fileInput" class="visually-hidden"
-             accept=".csv,text/csv,application/vnd.ms-excel" tabindex="-1">
+             accept=".csv,text/csv,application/vnd.ms-excel"
+             tabindex="-1" aria-hidden="true">
       <button type="button" class="file-btn" id="chooseBtn">Выбрать файл</button>
 
       <span class="file-name" id="fileName">Файл не выбран</span>
 
-      <span class="badge" id="status" data-state="idle" aria-live="polite">
+      <span class="badge" id="status" data-state="idle"
+            role="status" aria-live="polite">
         Файл не загружен
       </span>
     </div>
@@ -37,17 +38,17 @@
     </div>
   </section>
 
-  <!-- Шаг 2: предпросмотр -->
   <section class="card">
     <div class="card-head">
       <h2>Предварительный просмотр</h2>
-      <span class="hint" id="previewHint" aria-live="polite">
+      <span class="hint" id="previewHint" role="status" aria-live="polite">
         Пример данных — файл не загружен
       </span>
     </div>
 
     <div class="table-wrap">
-      <table id="previewTable">
+      <table id="previewTable" aria-busy="false">
+        <caption class="visually-hidden">Предпросмотр первых строк загруженного CSV</caption>
         <thead></thead>
         <tbody></tbody>
       </table>
@@ -56,6 +57,7 @@
 
 </main>
 
+<script src="js/parser.js" defer></script>
 <script src="js/app.js" defer></script>
 </body>
 </html>
